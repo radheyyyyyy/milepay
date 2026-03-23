@@ -1,0 +1,184 @@
+// This is your Prisma schema file
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = "postgresql://neondb_owner:npg_HoraptQ7S3kI@ep-autumn-brook-aneo2g2f-pooler.c-6.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+}
+
+enum Role {
+  CLIENT
+  FREELANCER
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum MilestoneStatus {
+  PENDING
+  SUBMITTED
+  APPROVED
+  DISPUTED
+  CANCELLED
+}
+
+enum EscrowStatus {
+  PENDING
+  FUNDED
+  PARTIALLY_RELEASED
+  FULLY_RELEASED
+}
+
+model User {
+  id                    String    @id @default(cuid())
+  name                  String
+  email                 String    @unique
+  password              String
+  role                  Role
+  bio                   String?
+  portfolioLink         String?
+  upiId                 String?
+  bankAccountNumber     String?
+  emailVerified         Boolean   @default(false)
+    verifyToken           String?
+    verifyTokenExpiry     DateTime?
+    resetToken            String?
+    resetTokenExpiry      DateTime?
+  bankIfsc              String?
+  bankAccountName       String?
+  razorpayLinkedAccount String?   // Razorpay linked account ID for payouts
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  clientProjects     Project[]  @relation("ClientProjects")
+  freelancerProjects Project[]  @relation("FreelancerProjects")
+  disputes           Dispute[]  @relation("RaisedDisputes")
+  disputeMessages DisputeMessage[] @relation("DisputeMessages")
+  clientInvoices     Invoice[] @relation("ClientInvoices")
+  freelancerInvoices Invoice[] @relation("FreelancerInvoices")
+}
+
+model Project {
+  id            String        @id @default(cuid())
+  title         String
+  description   String
+  budget        Float
+  status        ProjectStatus @default(DRAFT)
+  clientId      String
+  freelancerId  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  client      User        @relation("ClientProjects", fields: [clientId], references: [id])
+  freelancer  User?       @relation("FreelancerProjects", fields: [freelancerId], references: [id])
+  milestones  Milestone[]
+  payment     Payment?
+  invoices Invoice[]
+}
+
+model Milestone {
+  id          String          @id @default(cuid())
+  projectId   String
+  title       String
+  description String
+  amount      Float
+  dueDate     DateTime
+  status      MilestoneStatus @default(PENDING)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  project     Project      @relation(fields: [projectId], references: [id])
+  submissions Submission[]
+  transaction Transaction?
+  dispute     Dispute?
+  invoice Invoice?
+}
+
+model Submission {
+  id          String   @id @default(cuid())
+  milestoneId String
+  fileUrl     String?
+  note        String
+  submittedAt DateTime @default(now())
+
+  milestone Milestone @relation(fields: [milestoneId], references: [id])
+}
+
+model Payment {
+  id               String       @id @default(cuid())
+  projectId        String       @unique
+  totalAmount      Float
+  escrowStatus     EscrowStatus @default(PENDING)
+  razorpayOrderId  String?
+  razorpayPaymentId String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id])
+}
+
+model Transaction {
+  id                  String   @id @default(cuid())
+  milestoneId         String   @unique
+  amount              Float
+  releasedAt          DateTime @default(now())
+  razorpayTransferId  String?
+  status              String   @default("PENDING") // PENDING, SUCCESS, FAILED
+
+  milestone Milestone @relation(fields: [milestoneId], references: [id])
+}
+
+model Dispute {
+  id          String    @id @default(cuid())
+  milestoneId String    @unique
+  raisedBy    String
+  reason      String
+  evidenceUrl String?
+  status      String    @default("OPEN") // OPEN, RESOLVED, ESCALATED
+  resolution  String?
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  milestone Milestone        @relation(fields: [milestoneId], references: [id])
+  raiser    User             @relation("RaisedDisputes", fields: [raisedBy], references: [id])
+  messages  DisputeMessage[] // ← add this
+}
+
+model DisputeMessage {
+  id        String   @id @default(cuid())
+  disputeId String
+  senderId  String
+  message   String
+  createdAt DateTime @default(now())
+
+  dispute Dispute @relation(fields: [disputeId], references: [id])
+  sender  User    @relation("DisputeMessages", fields: [senderId], references: [id])
+}
+model Invoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique
+  milestoneId   String   @unique
+  projectId     String
+  clientId      String
+  freelancerId  String
+  amount        Float
+  platformFee   Float    @default(0)
+  netAmount     Float
+  status        String   @default("GENERATED") // GENERATED, SENT, PAID
+  pdfUrl        String?
+  issuedAt      DateTime @default(now())
+  dueAt         DateTime
+
+  milestone  Milestone @relation(fields: [milestoneId], references: [id])
+  project    Project   @relation(fields: [projectId], references: [id])
+  client     User      @relation("ClientInvoices", fields: [clientId], references: [id])
+  freelancer User      @relation("FreelancerInvoices", fields: [freelancerId], references: [id])
+}
